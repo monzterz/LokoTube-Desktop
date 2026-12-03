@@ -60,6 +60,9 @@ object Settings {
     val songCacheMb = Pref("song_cache_mb", 1024, String::toInt)
     val eqEnabled = Pref("eq_enabled", false, String::toBoolean)
     val eqGains = Pref("eq_gains", "0,0,0,0,0,0,0,0,0,0") { it }
+
+    /** Loudness, in dB, applied before the bands; the automatic headroom still keeps it from clipping. */
+    val eqPreamp = Pref("eq_preamp", 0, String::toInt)
 }
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -147,6 +150,12 @@ object RecentSearches {
         queries.remove(query)
         save()
     }
+
+    fun clear() {
+        if (queries.isEmpty()) return
+        queries.clear()
+        save()
+    }
 }
 
 /** Songs kept for offline use, outside the cache that trims itself. */
@@ -224,4 +233,91 @@ object VideoDownloads {
         videos.removeAll { it.id == id }
         save()
     }
+}
+
+/** An equalizer curve the user named and kept. */
+@Serializable
+data class EqProfile(val name: String, val gains: String, val preamp: Int)
+
+/** The equalizer curves the user saved, newest first. The built-in presets live in `playback/Equalizer.kt`. */
+object EqProfiles {
+    private val serializer = ListSerializer(EqProfile.serializer())
+    private val file = File(AppFiles.root, "eq_profiles.json")
+    val all = mutableStateListOf<EqProfile>().apply { addAll(readList(file) { json.decodeFromString(serializer, it) }) }
+
+    private fun save() = runCatching { file.writeText(json.encodeToString(serializer, all.toList())) }
+
+    /** Adds [profile], replacing one with the same name. */
+    fun put(profile: EqProfile) {
+        all.removeAll { it.name.equals(profile.name, ignoreCase = true) }
+        all.add(0, profile)
+        save()
+    }
+
+    fun remove(name: String) {
+        if (all.removeAll { it.name.equals(name, ignoreCase = true) }) save()
+    }
+}
+
+/** Where a video was left off, so opening it again carries on instead of starting over. */
+@Serializable
+data class VideoProgress(
+    val id: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+)
+
+/** Watch positions for videos; Shorts and clips are too short to be worth resuming. */
+object VideoPositions {
+    private const val LIMIT = 200
+    private const val REWRITE_MS = 3_000L
+
+    /** Shorter than this is a fresh start, not a place to carry on from. */
+    const val MIN_RESUME_MS = 5_000L
+
+    /** Shorts and clips are too short to be worth resuming, so they are never remembered. */
+    const val MIN_DURATION_MS = 60_000L
+
+    /** Past this share of the video it counts as watched, and the next open starts from the top. */
+    private const val FINISHED_SHARE = 0.95
+
+    private val serializer = ListSerializer(VideoProgress.serializer())
+    private val file = File(AppFiles.root, "video_positions.json")
+    private val entries = readList(file) { json.decodeFromString(serializer, it) }.toMutableList()
+
+    /** True when [positionMs] is a place worth carrying on from in a video of [durationMs]. */
+    fun worthRemembering(positionMs: Long, durationMs: Long): Boolean =
+        durationMs >= MIN_DURATION_MS && positionMs >= MIN_RESUME_MS && positionMs <= (durationMs * FINISHED_SHARE).toLong()
+
+    /** Where [id] was left off, or 0 to start from the beginning. */
+    @Synchronized
+    fun pointFor(id: String): Long =
+        entries.firstOrNull { it.id == id }?.takeIf { worthRemembering(it.positionMs, it.durationMs) }?.positionMs ?: 0L
+
+    @Synchronized
+    fun record(id: String, positionMs: Long, durationMs: Long) {
+        val previous = entries.firstOrNull { it.id == id }
+        if (!worthRemembering(positionMs, durationMs)) {
+            // Finished (or barely started): forget it, so the next open starts from the top.
+            if (previous != null && entries.removeAll { it.id == id }) save()
+            return
+        }
+        if (previous != null && previous.durationMs == durationMs && kotlin.math.abs(previous.positionMs - positionMs) < REWRITE_MS) return
+        entries.removeAll { it.id == id }
+        entries.add(0, VideoProgress(id, positionMs, durationMs, System.currentTimeMillis()))
+        while (entries.size > LIMIT) entries.removeAt(entries.lastIndex)
+        save()
+    }
+
+    fun isEmpty(): Boolean = entries.isEmpty()
+
+    @Synchronized
+    fun clear() {
+        if (entries.isEmpty()) return
+        entries.clear()
+        save()
+    }
+
+    private fun save() = runCatching { file.writeText(json.encodeToString(serializer, entries.toList())) }
 }

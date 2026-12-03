@@ -6,6 +6,7 @@
 package com.lokotube.desktop.playback
 
 import com.lokotube.desktop.data.Settings
+import com.lokotube.desktop.data.VideoPositions
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.sabr.SabrAudioStream
 import com.metrolist.innertubex.sabr.SabrVideoStream
@@ -75,6 +76,9 @@ class VideoPlayer(private val scope: CoroutineScope) {
     @Volatile private var prefetched: Prefetched? = null
     private var prefetchJob: Job? = null
 
+    /** Writes the watch position every few seconds, so the video carries on where it was left. */
+    private var progressJob: Job? = null
+
     private data class Prefetched(
         val videoId: String,
         val height: Int?,
@@ -82,7 +86,7 @@ class VideoPlayer(private val scope: CoroutineScope) {
         val atMs: Long,
     )
 
-    fun play(videoId: String, height: Int? = null) = load(videoId, height)
+    fun play(videoId: String, height: Int? = null, fromMs: Long = 0L) = load(videoId, height, fromMs)
 
     /**
      * Resolves [videoId] in the background so that a later [play] of it starts almost immediately —
@@ -111,7 +115,10 @@ class VideoPlayer(private val scope: CoroutineScope) {
         if (session == null && !state.loading) load(state.videoId, state.height) else mutableState.update { it.copy(playing = !it.playing) }
     }
 
-    fun pause() = mutableState.update { it.copy(playing = false) }
+    fun pause() {
+        saveProgress()
+        mutableState.update { it.copy(playing = false) }
+    }
 
     fun resume() = mutableState.update { it.copy(playing = true) }
 
@@ -143,6 +150,9 @@ class VideoPlayer(private val scope: CoroutineScope) {
     }
 
     fun stop() {
+        saveProgress()
+        progressJob?.cancel()
+        progressJob = null
         session?.cancelled = true
         session = null
         loadJob?.cancel()
@@ -150,6 +160,25 @@ class VideoPlayer(private val scope: CoroutineScope) {
         mutableFrame.value = null
         mutablePosition.value = 0
         mutableState.update { it.copy(playing = false, loading = false, videoId = null) }
+    }
+
+    /** Remembers where the video is, when it is long enough for that to matter. */
+    private fun saveProgress() {
+        val state = mutableState.value
+        val videoId = state.videoId ?: return
+        if (!state.playing || state.durationMs <= 0) return
+        VideoPositions.record(videoId, mutablePosition.value, state.durationMs)
+    }
+
+    private fun startProgressSaving() {
+        progressJob?.cancel()
+        progressJob =
+            scope.launch {
+                while (isActive) {
+                    delay(PROGRESS_SAVE_MS)
+                    saveProgress()
+                }
+            }
     }
 
     private fun load(videoId: String, height: Int?, fromMs: Long = 0L) {
@@ -176,6 +205,7 @@ class VideoPlayer(private val scope: CoroutineScope) {
                 error = null,
             )
         }
+        startProgressSaving()
         loadJob =
             scope.launch(Dispatchers.IO) {
                 val streams =
@@ -449,5 +479,8 @@ class VideoPlayer(private val scope: CoroutineScope) {
         const val RESOLVE_RETRY_BASE_MS = 1_000L
         /** A background-resolved stream older than this is re-resolved (SABR sessions expire). */
         const val PREFETCH_TTL_MS = 90_000L
+
+        /** How often the watch position is written while a video plays. */
+        const val PROGRESS_SAVE_MS = 5_000L
     }
 }

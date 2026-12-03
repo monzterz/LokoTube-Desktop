@@ -311,7 +311,16 @@ fun SearchPanel(app: AppState, query: String, onClose: () -> Unit, onPick: (Stri
         ) {
             if (query.isBlank()) {
                 if (RecentSearches.queries.isNotEmpty()) {
-                    PanelLabel("Recent searches")
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        PanelLabel("Recent searches")
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "Clear all",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.primary,
+                            modifier = Modifier.clip(ErShape.Pill).clickable { RecentSearches.clear() }.handCursor().padding(horizontal = Spacing.S, vertical = Spacing.XS),
+                        )
+                    }
                     RecentSearches.queries.forEach { recent ->
                         PanelRow("history", recent, onClick = { onPick(recent) }, trailing = { SymbolButton("close", "Remove", Modifier.size(Size.Control), tint = colors.onSurfaceVariant, iconSize = Size.IconSmall) { RecentSearches.remove(recent) } })
                     }

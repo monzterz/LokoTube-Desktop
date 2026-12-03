@@ -3,6 +3,19 @@
 Releases are tagged `v*`; each one builds the Windows `.exe`/`.msi`, the macOS `.dmg` (arm64 + Intel) and
 the Linux `.deb`/AppImage through the three GitHub workflows.
 
+## 0.2.7 — it carries on, and the equalizer remembers
+
+- **Videos carry on where you left off.** Opening a video you didn't finish starts a few seconds
+  before you stopped, with a "Resumed at 4:12" note. The position is written every few seconds and
+  when you leave the video. Clips under a minute (Shorts) and anything watched past 95% are not
+  remembered; **Settings → Storage → Watch progress** clears them all.
+- **Equalizer**: a **Preamp** slider (−12…+12 dB). The loudest boost is still pulled back
+  automatically, so a boost can't clip. **Your own curves** can be saved under a name, picked from
+  the Preset menu next to the built-in ones, and deleted. Five presets join the eight: Bass
+  reducer, Electronic, Hip-hop, Jazz, Classical.
+- Recent searches have **Clear all**.
+- Backups now carry the equalizer curves and the watch positions.
+
 ## 0.2.6 — the update says when it is ready
 
 - Once the new AppImage is downloaded the Home banner switches to **"Restart to finish updating"**

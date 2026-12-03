@@ -37,6 +37,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -52,9 +53,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.lokotube.desktop.data.BlockedChannels
 import com.lokotube.desktop.data.Downloads
+import com.lokotube.desktop.data.EqProfile
+import com.lokotube.desktop.data.EqProfiles
 import com.lokotube.desktop.data.Pref
 import com.lokotube.desktop.data.Updates
 import com.lokotube.desktop.data.Settings
+import com.lokotube.desktop.data.VideoPositions
 import com.lokotube.desktop.playback.Equalizer
 import com.lokotube.desktop.playback.LyricsTranslator
 import com.lokotube.desktop.playback.SongCache
@@ -252,6 +256,12 @@ fun SettingsScreen(app: AppState) {
                     SettingRow("Downloads", songCount(Downloads.tracks.size)) {
                         OutlinedButton(onClick = { Downloads.tracks.toList().forEach { Downloads.remove(it.id) } }, enabled = Downloads.tracks.isNotEmpty(), modifier = Modifier.handCursor()) { Text("Remove all") }
                     }
+                    SettingRow("Watch progress", "Videos longer than a minute carry on where you left them. Shorts don't count.") {
+                        OutlinedButton(onClick = {
+                            VideoPositions.clear()
+                            app.showToast("Watch progress cleared")
+                        }, modifier = Modifier.handCursor()) { Text("Clear") }
+                    }
                     SettingRow("Back up", "Settings, history, speed dial, downloads and lyrics in one file you can keep anywhere. Your sign-in isn't included.") {
                         OutlinedButton(onClick = { backUp(app) }, modifier = Modifier.handCursor()) { Text("Back up…") }
                     }
@@ -327,9 +337,37 @@ fun SettingsScreen(app: AppState) {
 @Composable
 private fun EqualizerControls() {
     val gains = Equalizer.parse(Settings.eqGains.value)
+    val preamp = Settings.eqPreamp.value
     val preset = Equalizer.PRESETS.entries.firstOrNull { (_, values) -> values.map { it.toFloat() } == gains }?.key
-    ChoiceRow("Preset", null, Equalizer.PRESETS.keys.map { it to it } + listOfNotNull(("Custom" to "Custom").takeIf { preset == null }), preset ?: "Custom") { name ->
-        Equalizer.PRESETS[name]?.let { values -> Settings.eqGains.value = Equalizer.encode(values.map { it.toFloat() }) }
+    val saved = EqProfiles.all.firstOrNull { it.gains == Settings.eqGains.value && it.preamp == preamp }?.name
+    val selected = when {
+        preset != null -> "preset:$preset"
+        saved != null -> "profile:$saved"
+        else -> CUSTOM_CURVE
+    }
+    var saving by remember { mutableStateOf(false) }
+    val options =
+        Equalizer.PRESETS.keys.map { "preset:$it" to it } +
+            EqProfiles.all.map { "profile:${it.name}" to "${it.name} (saved)" } +
+            (CUSTOM_CURVE to "Custom")
+    ChoiceRow("Preset", null, options, selected) { key ->
+        when {
+            key.startsWith("preset:") -> Equalizer.PRESETS[key.removePrefix("preset:")]?.let { values -> Settings.eqGains.value = Equalizer.encode(values.map { it.toFloat() }) }
+            key.startsWith("profile:") -> EqProfiles.all.firstOrNull { it.name == key.removePrefix("profile:") }?.let { profile ->
+                Settings.eqGains.value = profile.gains
+                Settings.eqPreamp.value = profile.preamp
+            }
+        }
+    }
+    SettingRow("Preamp", "Applies before the bands. The loudest boost is still pulled back automatically, so it can't clip.") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ThinSlider(
+                value = (preamp - Equalizer.MIN_PREAMP_DB) / (Equalizer.MAX_PREAMP_DB - Equalizer.MIN_PREAMP_DB),
+                onChange = { level -> Settings.eqPreamp.value = (Equalizer.MIN_PREAMP_DB + level * (Equalizer.MAX_PREAMP_DB - Equalizer.MIN_PREAMP_DB)).roundToInt() },
+                modifier = Modifier.width(EQ_PREAMP_WIDTH),
+            )
+            Text(formatPreamp(preamp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(EQ_PREAMP_LABEL).padding(start = Spacing.S))
+        }
     }
     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth().padding(top = Spacing.S)) {
         Equalizer.LABELS.forEachIndexed { band, label ->
@@ -343,9 +381,67 @@ private fun EqualizerControls() {
             }
         }
     }
+    SettingRow("My presets", if (EqProfiles.all.isEmpty()) "Saves this curve and preamp under a name you pick." else null) {
+        OutlinedButton(onClick = { saving = true }, modifier = Modifier.handCursor()) { Text("Save current…") }
+    }
+    EqProfiles.all.forEach { profile ->
+        SettingRow(profile.name, "Saved curve · ${formatPreamp(profile.preamp)}") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    Settings.eqGains.value = profile.gains
+                    Settings.eqPreamp.value = profile.preamp
+                }, modifier = Modifier.handCursor()) { Text("Use") }
+                TextButton(onClick = { EqProfiles.remove(profile.name) }, modifier = Modifier.handCursor()) { Text("Delete") }
+            }
+        }
+    }
+    if (saving) SaveEqProfileDialog(onDismiss = { saving = false })
+}
+
+private fun formatPreamp(db: Int): String = if (db > 0) "+$db dB" else "$db dB"
+
+/** Names the curve on screen so it can be picked again from the preset menu. */
+@Composable
+private fun SaveEqProfileDialog(onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text("Save this curve", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column {
+                Text("It keeps the ten bands and the preamp. Picking a name you already used replaces that one.")
+                Spacer(Modifier.height(Spacing.M))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val chosen = name.trim()
+                    if (chosen.isNotEmpty()) {
+                        EqProfiles.put(EqProfile(chosen, Settings.eqGains.value, Settings.eqPreamp.value))
+                        onDismiss()
+                    }
+                },
+                enabled = name.trim().isNotEmpty(),
+                modifier = Modifier.handCursor(),
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { Text("Cancel") } },
+    )
 }
 
 private val EQ_SLIDER_HEIGHT = 140.dp
+private const val CUSTOM_CURVE = "custom"
+private val EQ_PREAMP_WIDTH = 160.dp
+private val EQ_PREAMP_LABEL = 64.dp
 /** Bumped with appVersion in build.gradle.kts for every installer. */
 private const val BYTES_PER_MB = 1_048_576.0
 private const val MB_PER_GB = 1024

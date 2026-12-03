@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lokotube.desktop.data.SavedVideo
 import com.lokotube.desktop.data.VideoDownloads
+import com.lokotube.desktop.data.VideoPositions
 import com.lokotube.desktop.playback.DownloadProgress
 import com.lokotube.desktop.playback.VideoPlayer
 import com.lokotube.desktop.playback.VideoState
@@ -81,7 +82,11 @@ fun VideoScreen(videoId: String, app: AppState) {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(videoId) {
-        if (state.videoId != videoId) player.play(videoId, height = DEFAULT_HEIGHT)
+        if (state.videoId != videoId) {
+            val fromMs = VideoPositions.pointFor(videoId)
+            player.play(videoId, DEFAULT_HEIGHT, fromMs = fromMs)
+            if (fromMs > 0) app.showToast("Resumed at ${formatTime(fromMs)}")
+        }
     }
     // During AnimatedContent's cross-fade both the old and new VideoScreen coexist briefly; the old
     // one's onDispose fires *after* the new one's play(). So only stop the player when this screen's

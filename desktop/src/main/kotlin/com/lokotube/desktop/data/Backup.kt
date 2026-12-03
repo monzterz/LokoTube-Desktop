@@ -14,7 +14,8 @@ import java.util.zip.ZipOutputStream
 
 /**
  * A copy of what is the user's own, in one .zip they can keep anywhere: settings, history, speed
- * dial, recent searches, downloads (the list and the songs), lyrics and translations. The
+ * dial, recent searches, their own equalizer curves and where they are in a video, downloads (the
+ * list and the songs), lyrics and translations. The
  * sign-in is left out: it is sealed for this computer and this user, useless anywhere else, and a
  * live Google session is not something to leave lying in a file.
  *
@@ -26,7 +27,11 @@ object Backup {
     const val MARKER = "lokotube-backup.txt"
 
     /** What a backup holds, relative to the data folder. */
-    val included = listOf("settings.properties", "history.json", "searches.json", "speed_dial.json", "downloads.json", "downloads", "lyrics", "translations")
+    val included =
+        listOf(
+            "settings.properties", "history.json", "searches.json", "speed_dial.json", "downloads.json",
+            "eq_profiles.json", "video_positions.json", "downloads", "lyrics", "translations",
+        )
 
     private const val PENDING = "restore-pending"
 

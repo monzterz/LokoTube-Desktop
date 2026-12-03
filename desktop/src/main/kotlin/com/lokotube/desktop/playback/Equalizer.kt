@@ -19,7 +19,8 @@ class Equalizer(private val sampleRate: Int) {
         var z2Right = 0.0
     }
 
-    private var applied = ""
+    private var appliedGains = ""
+    private var appliedPreamp = Float.NaN
     private var bands = emptyList<Band>()
     private var preamp = 1.0
 
@@ -28,13 +29,16 @@ class Equalizer(private val sampleRate: Int) {
     var right = 0.0
         private set
 
-    private fun prepare(gains: String) {
-        if (gains == applied) return
-        applied = gains
+    private fun prepare(gains: String, preampDb: Float) {
+        // Called for every sample, so compare the two values rather than build a key string.
+        if (gains == appliedGains && preampDb == appliedPreamp) return
+        appliedGains = gains
+        appliedPreamp = preampDb
         val values = parse(gains)
         val highest = values.max().coerceAtLeast(0f)
-        // Taken back by the loudest boost, so the filters can't push a sample past full scale.
-        preamp = DECIBEL_BASE.pow(-highest / DECIBELS_PER_DECADE.toDouble())
+        // The loudest boost is taken back automatically so the filters can't push a sample past full
+        // scale; the user's preamp is applied on top of that, so a positive one is a taste, not clipping.
+        preamp = DECIBEL_BASE.pow((-highest + preampDb.coerceIn(MIN_PREAMP_DB, MAX_PREAMP_DB)) / DECIBELS_PER_DECADE.toDouble())
         bands = FREQUENCIES.indices.filter { values[it] != 0f && FREQUENCIES[it] < sampleRate / 2 }.map { band(FREQUENCIES[it].toDouble(), values[it].toDouble()) }
     }
 
@@ -48,8 +52,8 @@ class Equalizer(private val sampleRate: Int) {
     }
 
     /** Runs one stereo sample; the result is in [left] and [right]. */
-    fun process(gains: String, inputLeft: Double, inputRight: Double) {
-        prepare(gains)
+    fun process(gains: String, preampDb: Float, inputLeft: Double, inputRight: Double) {
+        prepare(gains, preampDb)
         var l = inputLeft * preamp
         var r = inputRight * preamp
         for (band in bands) {
@@ -73,6 +77,10 @@ class Equalizer(private val sampleRate: Int) {
         private const val QUALITY = 1.41
         const val MAX_GAIN_DB = 12f
 
+        /** How far the user can push the preamp, in dB. */
+        const val MIN_PREAMP_DB = -12f
+        const val MAX_PREAMP_DB = 12f
+
         val FREQUENCIES = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
         val LABELS = listOf("31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K")
 
@@ -80,10 +88,15 @@ class Equalizer(private val sampleRate: Int) {
             linkedMapOf(
                 "Flat" to listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
                 "Bass boost" to listOf(7, 6, 4, 2, 0, 0, 0, 0, 0, 0),
+                "Bass reducer" to listOf(-6, -5, -4, -2, 0, 0, 0, 0, 0, 0),
                 "Treble boost" to listOf(0, 0, 0, 0, 0, 1, 3, 5, 6, 7),
                 "Vocal" to listOf(-2, -2, -1, 1, 3, 4, 3, 1, 0, -1),
                 "Rock" to listOf(5, 3, 1, -1, -2, -1, 1, 3, 4, 5),
                 "Pop" to listOf(-1, 1, 3, 4, 3, 0, -1, -1, 0, 1),
+                "Electronic" to listOf(5, 4, 2, 0, -2, 0, 1, 3, 4, 5),
+                "Hip-hop" to listOf(5, 4, 2, 3, -1, -1, 1, 0, 2, 3),
+                "Jazz" to listOf(3, 2, 1, 2, -1, -1, 0, 1, 2, 3),
+                "Classical" to listOf(4, 3, 2, 1, -1, -1, 0, 2, 3, 4),
                 "Acoustic" to listOf(3, 3, 2, 1, 1, 1, 2, 3, 3, 2),
                 "Night" to listOf(-3, -2, -1, 0, 1, 2, 2, 1, -1, -3),
             )

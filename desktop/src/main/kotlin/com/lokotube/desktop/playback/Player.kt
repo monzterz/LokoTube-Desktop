@@ -542,12 +542,13 @@ class Player(private val scope: CoroutineScope) {
                 val equalize = Settings.eqEnabled.value
                 val mono = Settings.mono.value
                 val gains = Settings.eqGains.value
+                val eqPreamp = Settings.eqPreamp.value.toFloat()
                 var i = 0
                 while (i + 1 < count) {
                     var left = samples.get().toDouble()
                     var right = samples.get().toDouble()
                     if (equalize) {
-                        equalizer.process(gains, left, right)
+                        equalizer.process(gains, eqPreamp, left, right)
                         left = equalizer.left
                         right = equalizer.right
                     }
