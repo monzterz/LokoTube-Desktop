@@ -30,7 +30,7 @@ object Backup {
     val included =
         listOf(
             "settings.properties", "history.json", "searches.json", "speed_dial.json", "downloads.json",
-            "eq_profiles.json", "video_positions.json", "downloads", "lyrics", "translations",
+            "eq_profiles.json", "video_positions.json", "lyrics_timing.json", "downloads", "lyrics", "translations",
         )
 
     private const val PENDING = "restore-pending"

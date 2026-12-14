@@ -21,6 +21,9 @@ private val RICH_SYNC_WORD_REGEX = "<(\\d{1,2}):(\\d{2})\\.(\\d{2,3})>([^<]+)".t
 private val AGENT_LINE_REGEX = "\\[(\\d{1,2}):(\\d{2})\\.(\\d{2,3})\\](v\\d+):\\s*(.*)".toRegex()
 private val BG_LINE_REGEX = "^\\[bg:\\s*(.*)\\]$".toRegex()
 
+// Regex for the LRC offset tag: [offset:+/-ms] shifts every line of the file.
+private val OFFSET_TAG_REGEX = "\\[offset:\\s*([+-]?\\d+)\\s*\\]".toRegex(RegexOption.IGNORE_CASE)
+
 // Regex for agent and background markers (existing format)
 private val AGENT_REGEX = "\\{agent:([^}]+)\\}".toRegex()
 private val BACKGROUND_REGEX = "^\\{bg\\}".toRegex()
@@ -137,11 +140,14 @@ object LyricsUtils {
 
         val decodedLyrics = decodeHtmlEntities(unescapedLyrics)
 
-        val lines = decodedLyrics.lines()
+        val rawLines = decodedLyrics.lines()
             .filter { 
                 it.isNotBlank() || it.trim().startsWith("[") || it.trim().startsWith("<")
             }
-            .filter { !it.trim().startsWith("[offset:") }
+        // LRC's [offset:±ms] shifts every line of the file. It used to be thrown away, so a file
+        // carrying one played a few hundred milliseconds early or late. Positive means sooner.
+        val offsetMs = rawLines.firstNotNullOfOrNull { OFFSET_TAG_REGEX.find(it.trim())?.groupValues?.get(1)?.toLongOrNull() } ?: 0L
+        val lines = rawLines.filter { !it.trim().startsWith("[offset:") }
 
         // Check if this is rich sync format (contains <MM:SS.mm> patterns)
         val isRichSync = lines.any { line ->
@@ -149,11 +155,30 @@ object LyricsUtils {
             RICH_SYNC_WORD_REGEX.containsMatchIn(line)
         }
 
-        return if (isRichSync) {
+        val parsed = if (isRichSync) {
             parseRichSyncLyrics(lines)
         } else {
             parseStandardLyrics(lines)
         }
+
+        return if (offsetMs == 0L) parsed else parsed.map { it.movedBy(-offsetMs) }
+    }
+
+    /** The same line, its time (and its words' times) moved by [deltaMs]. */
+    private fun LyricsEntry.movedBy(deltaMs: Long): LyricsEntry {
+        val seconds = deltaMs / 1000.0
+        return LyricsEntry(
+            time = (time + deltaMs).coerceAtLeast(0L),
+            text = text,
+            words = words?.map {
+                it.copy(
+                    startTime = (it.startTime + seconds).coerceAtLeast(0.0),
+                    endTime = (it.endTime + seconds).coerceAtLeast(0.0),
+                )
+            },
+            agent = agent,
+            isBackground = isBackground,
+        )
     }
 
     /**

@@ -6,12 +6,14 @@
 package com.lokotube.desktop.data
 
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import com.lokotube.desktop.AppFiles
 import com.lokotube.desktop.playback.SongCache
 import com.lokotube.desktop.playback.Track
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -257,6 +259,56 @@ object EqProfiles {
     fun remove(name: String) {
         if (all.removeAll { it.name.equals(name, ignoreCase = true) }) save()
     }
+}
+
+/**
+ * A song's lyrics can come a fixed amount early or late (the source timed them off, or the clock
+ * the words were written against is not this master). Here each song keeps its own nudge, in
+ * milliseconds, positive meaning later — the same idea as the phone's lyric offset.
+ */
+object LyricsTiming {
+    /** What one press of the footer buttons moves the lyrics by. */
+    const val STEP_MS = 100L
+
+    /** Past this it is more likely the wrong lyrics for the song than mistimed ones. */
+    const val LIMIT_MS = 2_000L
+
+    private val serializer = MapSerializer(String.serializer(), Long.serializer())
+    private val file = File(AppFiles.root, "lyrics_timing.json")
+    private val offsets =
+        mutableStateMapOf<String, Long>().apply {
+            runCatching { json.decodeFromString(serializer, file.readText()) }
+                .getOrDefault(emptyMap())
+                .forEach { (id, ms) -> put(id, ms) }
+        }
+
+    /** How far [id]'s lyrics are moved; 0 when they play as the source timed them. */
+    fun offset(id: String): Long = offsets[id] ?: 0L
+
+    /** Moves [id]'s lyrics by [deltaMs], and answers the offset they now have. */
+    @Synchronized
+    fun nudge(id: String, deltaMs: Long): Long = set(id, (offsets[id] ?: 0L) + deltaMs)
+
+    @Synchronized
+    fun set(id: String, ms: Long): Long {
+        val clamped = ms.coerceIn(-LIMIT_MS, LIMIT_MS)
+        if (clamped == 0L) {
+            if (offsets.remove(id) != null) save()
+        } else {
+            offsets[id] = clamped
+            save()
+        }
+        return clamped
+    }
+
+    @Synchronized
+    fun clear() {
+        if (offsets.isEmpty()) return
+        offsets.clear()
+        save()
+    }
+
+    private fun save() = runCatching { file.writeText(json.encodeToString(serializer, offsets.toMap())) }
 }
 
 /** Where a video was left off, so opening it again carries on instead of starting over. */

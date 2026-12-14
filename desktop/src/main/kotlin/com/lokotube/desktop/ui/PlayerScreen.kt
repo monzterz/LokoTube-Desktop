@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledIconButton
@@ -109,6 +110,7 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.lokotube.desktop.data.LyricsTiming
 import com.lokotube.desktop.data.Settings
 import com.lokotube.desktop.playback.Lyrics
 import com.lokotube.desktop.playback.LyricLine
@@ -508,7 +510,6 @@ private fun LyricsPane(player: Player, track: Track, modifier: Modifier = Modifi
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun FoundLyrics(lyrics: Lyrics, player: Player, track: Track, modifier: Modifier, large: Boolean, centered: Boolean) {
-    val position = player.position.collectAsState()
     val translateOn = Settings.translator.value
     val language = Settings.translateLanguage.value
     val translations by produceState(emptyMap<String, String>(), track.id, lyrics, translateOn, language) {
@@ -523,7 +524,45 @@ private fun FoundLyrics(lyrics: Lyrics, player: Player, track: Track, modifier: 
     var lastScrollAt by remember(lyrics) { mutableLongStateOf(0L) }
     var held by remember(lyrics) { mutableStateOf(false) }
     var placed by remember(lyrics) { mutableStateOf(false) }
-    val active by remember(lyrics) { derivedStateOf { if (lyrics.synced) lyrics.lines.indexOfLast { it.timeMs <= position.value } else -1 } }
+    // The player says where it is forty times a second; between those the clock runs on with the
+    // frames, as the phone app's does, so a line starts when it is sung rather than at the next
+    // reading, and the words fill smoothly instead of in steps.
+    val smooth = remember(lyrics) { mutableLongStateOf(0L) }
+    LaunchedEffect(lyrics, player) {
+        var published = player.position.value
+        var publishedAt = System.currentTimeMillis()
+        var wasPlaying = player.state.value.playing
+        while (true) {
+            withFrameMillis {
+                val now = System.currentTimeMillis()
+                val at = player.position.value
+                val playing = player.state.value.playing
+                if (at != published || (playing && !wasPlaying)) {
+                    published = at
+                    publishedAt = now
+                }
+                wasPlaying = playing
+                smooth.longValue = published + if (playing) now - publishedAt else 0L
+            }
+        }
+    }
+    // A song whose lyrics are a little early or late is nudged from the footer; the nudge is kept
+    // per song, as on the phone.
+    var offset by remember(track.id) { mutableLongStateOf(LyricsTiming.offset(track.id)) }
+    val sung = remember(lyrics, offset) { derivedStateOf { smooth.longValue + offset } }
+    val active by remember(lyrics, offset) { derivedStateOf { if (lyrics.synced) lyrics.lines.indexOfLast { it.timeMs <= smooth.longValue + offset } else -1 } }
+    // The list starts moving a moment before a line is sung, as the phone's does, so the line is
+    // in place when it starts instead of arriving after it.
+    val scrolling by remember(lyrics, offset) {
+        derivedStateOf {
+            if (!lyrics.synced) {
+                -1
+            } else {
+                val lead = if (lyrics.lines.getOrNull(active)?.words != null) 0L else SCROLL_LEAD_MS
+                lyrics.lines.indexOfLast { it.timeMs <= smooth.longValue + offset + lead }
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier.onPointerEvent(PointerEventType.Scroll) {
@@ -537,20 +576,24 @@ private fun FoundLyrics(lyrics: Lyrics, player: Player, track: Track, modifier: 
             delay(RESYNC_AFTER_MS)
             held = false
         }
-        LaunchedEffect(active, held, lyrics) {
+        LaunchedEffect(scrolling, held, lyrics) {
             if (held) return@LaunchedEffect
-            if (active < 0) {
+            if (scrolling < 0) {
                 // Before the first line (sought back to the start, say): the top of the lyrics.
                 if (lyrics.synced && placed) list.animateScrollToItem(0)
                 return@LaunchedEffect
             }
-            val target = active + 1
+            val target = scrolling + 1
             val shown = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+            val by = shown?.let { (it.offset - anchor).toFloat() }
             when {
                 // Opening the lyrics mid-song: straight to the line, nothing to glide from.
                 !placed -> list.scrollToItem(target, -anchor)
-                shown != null -> list.animateScrollBy((shown.offset - anchor).toFloat(), tween(LINE_SCROLL_MS, easing = FastOutSlowInEasing))
-                else -> list.animateScrollToItem(target, -anchor)
+                // A line close by is glided to and lands as it starts; a jump (a seek, or lyrics
+                // that skipped ahead) is placed at once instead of drifting through the ones between.
+                by != null && kotlin.math.abs(by) < constraints.maxHeight / 2f ->
+                    list.animateScrollBy(by, tween(LINE_SCROLL_MS, easing = FastOutSlowInEasing))
+                else -> list.scrollToItem(target, -anchor)
             }
             placed = true
         }
@@ -566,10 +609,10 @@ private fun FoundLyrics(lyrics: Lyrics, player: Player, track: Track, modifier: 
                     translations[line.text.trim()],
                     distance = if (active < 0) index + 1 else kotlin.math.abs(index - active),
                     synced = lyrics.synced,
-                    position = position,
+                    position = sung,
                     large = large,
                     centered = centered,
-                ) { player.seek(line.timeMs) }
+                ) { player.seek((line.timeMs - offset).coerceAtLeast(0L)) }
             }
             item(key = "credit", contentType = "credit") {
                 Column(
@@ -581,12 +624,46 @@ private fun FoundLyrics(lyrics: Lyrics, player: Player, track: Track, modifier: 
                     val color = MaterialTheme.colorScheme.onSurfaceVariant
                     val align = if (centered) TextAlign.Center else TextAlign.Start
                     Text("Lyrics from ${lyrics.source}", style = style, color = color, textAlign = align)
+                    if (lyrics.synced) LyricsTimingRow(track.id, offset, style, color) { offset = it }
                     if (translateOn && translations.isNotEmpty()) Text("Translated automatically, it may not be exact", style = style, color = color, textAlign = align)
                     Text("Lyrics belong to their songwriters and publishers. Shown for personal, non-commercial use.", style = style, color = color, textAlign = align)
                 }
             }
         }
     }
+}
+
+/**
+ * How early or late this song's lyrics sit, a tenth of a second a press. A song sung against
+ * another master keeps its own nudge, as it does on the phone.
+ */
+@Composable
+private fun LyricsTimingRow(trackId: String, offset: Long, style: TextStyle, color: Color, onChange: (Long) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.S)) {
+        TimingButton("−0.1 s", style, color) { onChange(LyricsTiming.nudge(trackId, -LyricsTiming.STEP_MS)) }
+        Text(
+            if (offset == 0L) "In time" else (if (offset > 0) "+" else "−") + "${kotlin.math.abs(offset)} ms",
+            style = style,
+            color = if (offset == 0L) color else MaterialTheme.colorScheme.primary,
+        )
+        TimingButton("+0.1 s", style, color) { onChange(LyricsTiming.nudge(trackId, LyricsTiming.STEP_MS)) }
+        if (offset != 0L) TimingButton("Reset", style, color) { onChange(LyricsTiming.set(trackId, 0)) }
+    }
+}
+
+@Composable
+private fun TimingButton(label: String, style: TextStyle, color: Color, onClick: () -> Unit) {
+    val change by rememberUpdatedState(onClick)
+    Text(
+        label,
+        style = style,
+        color = color,
+        modifier = Modifier
+            .clip(RoundedCornerShape(Spacing.XS))
+            .clickable(interactionSource = null, indication = null) { change() }
+            .handCursor()
+            .padding(horizontal = Spacing.XS, vertical = Spacing.XXS),
+    )
 }
 
 /** Lyrics in the middle of the window, over the song's colours; the panels stay as they are. */
@@ -865,7 +942,7 @@ private const val WORD_FILL_EDGE = 0.18f
 private const val NEAR_LINE_ALPHA = 0.5f
 private const val MIDDLE_LINE_ALPHA = 0.32f
 private const val FAR_LINE_ALPHA = 0.18f
-private const val LINE_FADE_MS = 420
+private const val LINE_FADE_MS = 260
 private const val OTHER_LINE_SCALE = 0.97f
 private val NORMAL_LYRIC = 30.sp
 private val LARGE_LYRIC = 42.sp
@@ -877,7 +954,12 @@ private const val DOT_BREATH_MS = 700
 private const val DOTS = 3
 private const val ANCHOR_DIVISOR = 3
 private const val RESYNC_AFTER_MS = 2_500L
-private const val LINE_SCROLL_MS = 620
+
+/** The list starts moving this long before a line is sung, so it lands as the line starts. */
+private const val SCROLL_LEAD_MS = 250L
+
+/** A line's glide to the middle; about as long as the lead, so the two meet on time. */
+private const val LINE_SCROLL_MS = 260
 private const val LYRIC_SKELETON_LINES = 6
 private const val LYRIC_SKELETON_WIDTH = 0.8f
 private const val LYRIC_SKELETON_STEP = 0.08f

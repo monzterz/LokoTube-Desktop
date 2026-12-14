@@ -138,6 +138,10 @@ dependencies {
     implementation("com.github.hypfvieh:dbus-java-core:$dbusJava")
     implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:$dbusJava")
     implementation("org.slf4j:slf4j-nop:2.0.17")
+    // Windows: System Media Transport Controls, so the song shows in the media flyout, the lock
+    // screen and the Now Playing widget, and their buttons reach the player. Its native half ships
+    // inside the jar (Windows only); Linux and the Mac never load it.
+    implementation("io.github.selemba1000:JavaMediaTransportControls:0.0.3")
 
     // Audio decoding: FFmpeg, natives for this system only, from Maven Central.
     implementation("org.bytedeco:javacv:$ffmpegPresets") {

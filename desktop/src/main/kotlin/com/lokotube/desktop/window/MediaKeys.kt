@@ -46,6 +46,9 @@ object MediaKeys {
             return
         }
         if (!Os.isWindows) return
+        // Windows reads the song from System Media Transport Controls, and its buttons (in the
+        // flyout and in the widget) come back through the same route.
+        WindowsNowPlaying.listen(play = onPlay, pause = onPause, next = onNext, previous = onPrevious, seek = onSeek)
         thread(isDaemon = true, name = "lokotube-media-keys") {
             val actions = mapOf(1 to onPlayPause, 2 to onNext, 3 to onPrevious)
             val keys = mapOf(1 to VK_MEDIA_PLAY_PAUSE, 2 to VK_MEDIA_NEXT, 3 to VK_MEDIA_PREVIOUS)
@@ -57,27 +60,29 @@ object MediaKeys {
         }
     }
 
-    /** The song now, for the Mac's Now Playing and Linux's media controls; nothing to do on Windows. */
-    fun nowPlaying(id: String?, title: String?, artist: String?, artUrl: String?, durationMs: Long, positionMs: Long, playing: Boolean) {
-        if (Os.isWindows) return
+    /** The song now, for the Mac's Now Playing, Linux's media controls and Windows' media flyout. */
+    fun nowPlaying(id: String?, title: String?, artist: String?, album: String?, artUrl: String?, durationMs: Long, positionMs: Long, playing: Boolean) {
         val last = shown
         if (last != null && last.id == id && last.playing == playing && last.durationMs == durationMs) return
         shown = Shown(id, playing, durationMs, positionMs, System.currentTimeMillis())
-        if (Os.isLinux) {
-            LinuxMpris.show(id, title, artist, artUrl, durationMs, positionMs, playing)
-        } else {
-            MacNowPlaying.show(title?.takeIf { id != null }, artist, durationMs, positionMs, playing)
+        when {
+            Os.isWindows -> WindowsNowPlaying.show(id, title, artist, album, durationMs, positionMs, playing)
+            Os.isLinux -> LinuxMpris.show(id, title, artist, artUrl, durationMs, positionMs, playing)
+            else -> MacNowPlaying.show(title?.takeIf { id != null }, artist, durationMs, positionMs, playing)
         }
     }
 
     /** Where the song is; Now Playing is told again only when it jumped (a seek), not as it runs. */
     fun position(positionMs: Long, title: String?, artist: String?) {
-        if (Os.isWindows) return
         val last = shown ?: return
         if (last.id == null) return
         val expected = if (last.playing) last.positionMs + (System.currentTimeMillis() - last.at) else last.positionMs
         if (abs(positionMs - expected) < DRIFT_MS) return
         shown = last.copy(positionMs = positionMs, at = System.currentTimeMillis())
-        if (Os.isLinux) LinuxMpris.seeked(positionMs) else MacNowPlaying.show(title, artist, last.durationMs, positionMs, last.playing)
+        when {
+            Os.isWindows -> WindowsNowPlaying.position(positionMs)
+            Os.isLinux -> LinuxMpris.seeked(positionMs)
+            else -> MacNowPlaying.show(title, artist, last.durationMs, positionMs, last.playing)
+        }
     }
 }

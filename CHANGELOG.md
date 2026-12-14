@@ -3,6 +3,23 @@
 Releases are tagged `v*`; each one builds the Windows `.exe`/`.msi`, the macOS `.dmg` (arm64 + Intel) and
 the Linux `.deb`/AppImage through the three GitHub workflows.
 
+## Unreleased — the lyrics keep time, and Windows' media controls
+
+- **The lyrics stopped lagging behind the song.** The list only started moving once a line had
+  already begun, and the glide took over half a second to arrive, so the words drifted behind the
+  song by half a second at every line. It now starts a moment *before* the line is sung and lands
+  as the line does (as the phone app does). The sung line and the word-by-word fill also follow a
+  clock that runs with the frames instead of the player's forty readings a second, so a line
+  changes when it is sung, not at the next reading.
+- **Lyric timing, per song**: under the lyrics, **−0.1 s / +0.1 s** (and Reset when set) moves them
+  when a source timed them a little early or late. Kept per song, as on the phone, and carried in
+  backups.
+- Lyrics files that carry LRC's `[offset:…]` tag are moved by it. That tag used to be ignored, so
+  every line of such a file came early or late.
+- **Windows' media controls**: LokoTube now appears as a player in the media flyout, on the lock
+  screen and in the **Now Playing widget**, with the song, artist and progress, and the widget's
+  play/pause/next/previous and seek reach the player. (No artwork in the widget yet.)
+
 ## 0.2.7 — it carries on, and the equalizer remembers
 
 - **Videos carry on where you left off.** Opening a video you didn't finish starts a few seconds

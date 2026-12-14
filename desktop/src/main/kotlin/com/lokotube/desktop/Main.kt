@@ -203,20 +203,18 @@ fun main(args: Array<String>) {
         onSeek = player::seek,
         onRaise = SingleInstance::requestShow,
     )
-    if (!Os.isWindows) {
-        // The Mac shows what plays in Control Center, Linux in its media controls, and both send
-        // the media keys to whoever does.
-        appScope.launch {
-            player.state.collect { state ->
-                val track = state.current
-                MediaKeys.nowPlaying(track?.id, track?.title, track?.artists, track?.artUrl, state.durationMs, player.position.value, state.playing)
-            }
+    // The Mac shows what plays in Control Center, Linux in its media controls, Windows in the
+    // media flyout and the Now Playing widget; all three send their buttons back.
+    appScope.launch {
+        player.state.collect { state ->
+            val track = state.current
+            MediaKeys.nowPlaying(track?.id, track?.title, track?.artists, track?.albumName, track?.artUrl, state.durationMs, player.position.value, state.playing)
         }
-        appScope.launch {
-            player.position.collect { position ->
-                val track = player.state.value.current
-                MediaKeys.position(position, track?.title, track?.artists)
-            }
+    }
+    appScope.launch {
+        player.position.collect { position ->
+            val track = player.state.value.current
+            MediaKeys.position(position, track?.title, track?.artists)
         }
     }
 
