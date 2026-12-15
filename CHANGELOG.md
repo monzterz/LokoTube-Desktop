@@ -3,7 +3,7 @@
 Releases are tagged `v*`; each one builds the Windows `.exe`/`.msi`, the macOS `.dmg` (arm64 + Intel) and
 the Linux `.deb`/AppImage through the three GitHub workflows.
 
-## Unreleased — the lyrics keep time, and Windows' media controls
+## 0.2.8 — the lyrics keep time, and Windows' media controls
 
 - **The lyrics stopped lagging behind the song.** The list only started moving once a line had
   already begun, and the glide took over half a second to arrive, so the words drifted behind the
