@@ -64,7 +64,7 @@ object Updates {
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 
     /** Where a self-update lands: next to the running AppImage, or ~/Applications. */
-    private val installDir: File
+    val downloadDir: File
         get() {
             val appPath = System.getProperty("jpackage.app-path").orEmpty()
             val parent = if (appPath.isNotBlank()) File(appPath).parentFile else null
@@ -128,7 +128,7 @@ object Updates {
      */
     suspend fun download(asset: UpdateAsset, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
-            val target = File(installDir, asset.name)
+            val target = File(downloadDir, asset.name)
             val part = File(target.parentFile, "${target.name}.part")
             val request = Request.Builder().url(asset.url).header("User-Agent", "LokoTube").build()
             client.newCall(request).execute().use { response ->

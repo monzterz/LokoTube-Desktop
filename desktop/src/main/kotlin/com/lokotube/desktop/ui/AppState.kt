@@ -23,6 +23,7 @@ import com.lokotube.desktop.playback.Track
 import com.lokotube.desktop.playback.VideoDownloader
 import com.lokotube.desktop.playback.VideoPlayer
 import com.lokotube.desktop.playback.toTrack
+import com.lokotube.desktop.updates.SilentUpdate
 import com.lokotube.desktop.window.WindowChrome
 import com.lokotube.innertube.YouTube
 import com.lokotube.innertube.models.AccountInfo
@@ -37,7 +38,9 @@ import com.lokotube.innertube.models.WatchEndpoint
 import com.lokotube.innertube.models.YTItem
 import com.lokotube.innertube.pages.HomePage
 import java.awt.Desktop
+import java.io.File
 import java.net.URI
+import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -170,6 +173,38 @@ class AppState(val player: Player, val scope: CoroutineScope, val onSignOut: () 
                     updateDownloading = null
                     showToast("Download failed: ${it.message}")
                 }
+        }
+    }
+
+    /** True when the downloaded release can be installed straight from within LokoTube. */
+    fun canInstallSilently(): Boolean {
+        val update = updateAvailable ?: return false
+        val asset = update.assetForThisSystem() ?: return false
+        return SilentUpdate.canSilentlyInstall(asset.name)
+    }
+
+    /**
+     * Windows' quiet update: the installer is already on disk (downloadUpdate), so it is launched
+     * with a 2-second delay and the app exits at once — msiexec then replaces LokoTube without a
+     * wizard or an administrator prompt. Without the silent path the download just reveals itself,
+     * as before.
+     */
+    fun installUpdate() {
+        val update = updateAvailable ?: return
+        val asset = update.assetForThisSystem() ?: return
+        val installer = File(Updates.downloadDir, asset.name)
+        if (!SilentUpdate.canSilentlyInstall(asset.name) || !installer.isFile) {
+            runCatching { Desktop.getDesktop().browse(URI(update.pageUrl)) }
+            return
+        }
+        if (SilentUpdate.applyAfterExit(installer)) {
+            showToast("Installing ${update.version} — LokoTube will close and reopen")
+            scope.launch {
+                delay(600)
+                exitProcess(0)
+            }
+        } else {
+            runCatching { Desktop.getDesktop().open(installer.parentFile) }
         }
     }
 

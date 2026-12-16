@@ -1185,10 +1185,13 @@ private fun UpdateBanner(update: UpdateInfo, app: AppState) {
             )
         }
         Spacer(Modifier.width(Spacing.M))
-        if (!app.updateReady) {
-            Button(onClick = { app.downloadUpdate() }, enabled = progress == null) {
-                Text(if (progress != null) "${(progress * 100).toInt()}%" else "Download")
-            }
+        when {
+            app.updateReady && app.canInstallSilently() ->
+                Button(onClick = { app.installUpdate() }) { Text("Update now") }
+            !app.updateReady ->
+                Button(onClick = { app.downloadUpdate() }, enabled = progress == null) {
+                    Text(if (progress != null) "${(progress * 100).toInt()}%" else "Download")
+                }
         }
     }
 }
@@ -1210,11 +1213,11 @@ internal fun UpdateNotesDialog(update: UpdateInfo, app: AppState) {
         confirmButton = {
             Button(
                 onClick = {
-                    app.downloadUpdate()
+                    if (app.updateReady && app.canInstallSilently()) app.installUpdate() else app.downloadUpdate()
                     app.updateDialog = false
                 },
-                enabled = app.updateDownloading == null && !app.updateReady,
-            ) { Text(if (app.updateReady) "Restart to finish" else "Download") }
+                enabled = app.updateDownloading == null,
+            ) { Text(if (app.updateReady && app.canInstallSilently()) "Update now" else "Download") }
         },
         dismissButton = { TextButton(onClick = { app.updateDialog = false }) { Text("Later") } },
     )
