@@ -3,7 +3,7 @@
 Releases are tagged `v*`; each one builds the Windows `.exe`/`.msi`, the macOS `.dmg` (arm64 + Intel) and
 the Linux `.deb`/AppImage through the three GitHub workflows.
 
-## Unreleased
+## 0.2.9 — Windows updates itself quietly
 
 - **Windows updates itself quietly.** Downloading a new release from inside LokoTube is no longer
   the end of it: once the installer is on disk, the banner's and the dialog's button become
