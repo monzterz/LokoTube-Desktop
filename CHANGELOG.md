@@ -3,6 +3,15 @@
 Releases are tagged `v*`; each one builds the Windows `.exe`/`.msi`, the macOS `.dmg` (arm64 + Intel) and
 the Linux `.deb`/AppImage through the three GitHub workflows.
 
+## Unreleased
+
+- **Windows updates itself quietly.** Downloading a new release from inside LokoTube is no longer
+  the end of it: once the installer is on disk, the banner's and the dialog's button become
+  **Update now** — LokoTube closes and the installer runs itself (msiexec in quiet mode), replacing
+  the app without a wizard and without an administrator prompt (the MSI installs per user). If the
+  launch cannot be arranged, the old behaviour returns: the folder with the installer opens and one
+  double-click does the rest.
+
 ## 0.2.8 — the lyrics keep time, and Windows' media controls
 
 - **The lyrics stopped lagging behind the song.** The list only started moving once a line had
